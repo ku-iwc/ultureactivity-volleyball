@@ -14,6 +14,7 @@
   header h1 { font-size: 20px; margin: 6px 0 4px; }
   header p { margin: 2px 0; color: #6b7280; font-size: 15px; }
   header p.seats { margin-top: 6px; color: #8b0029; font-weight: 700; font-size: 14px; }
+  header p.seats.full { color: #dc2626; }
   .result { margin-top: 16px; padding: 16px; border-radius: 12px; font-size: 15px; line-height: 1.6; display: none; white-space: pre-line; }
   .result.ok { display: block; background: #dcfce7; color: #166534; }
   .result.warn { display: block; background: #fef3c7; color: #92400e; }
@@ -46,7 +47,7 @@
     <div class="org">KU IWC</div>
     <h1>Culture Activity: Women’s Volleyball</h1>
     <p>Wednesday, January 6, 2027</p>
-    <p class="seats">200 Seats · First come, first served</p>
+    <p class="seats" id="seats">200 Seats · First come, first served</p>
   </header>
 
   <div class="tabs">
@@ -113,12 +114,32 @@
     el.textContent = text;
   }
 
+  async function loadSeats() {
+    try {
+      const r = await api({ action: 'seats' });
+      if (r.status !== 'ok') return;
+      const el = $('seats');
+      if (r.phase === 'not_open') { el.textContent = 'Applications open on ' + r.opens + ' (KST)'; el.className = 'seats'; return; }
+      if (r.phase === 'closed') { el.textContent = 'Applications are closed'; el.className = 'seats full'; return; }
+      if (r.left > 0) {
+        el.textContent = 'Seats left: ' + r.left + ' / ' + r.capacity + ' · First come, first served';
+        el.className = 'seats';
+      } else {
+        el.textContent = 'Full: all ' + r.capacity + ' seats are taken. Check again if someone cancels.';
+        el.className = 'seats full';
+      }
+    } catch (e) { /* 숫자를 못 불러와도 신청 화면은 그대로 사용 */ }
+  }
+  loadSeats();
+  setInterval(function () { if (!document.hidden) loadSeats(); }, 30000);
+
   const COMMON = {
     bad_id: 'Please enter a valid 10-digit student ID (numbers only).',
     bad_input: 'Please enter your 10-digit student ID and 4-digit password.',
     bad_pw: 'Password must be exactly 4 digits.',
     bad_name: 'Please enter your full name.',
     closed: 'The application period has ended. Please contact the KU IWC staff.',
+    full: 'All seats are taken right now. If someone cancels, a seat may open up, so please check again later.',
     no_match: 'We couldn\'t find an application with this Student ID and password. Please check and try again.',
     locked: 'Too many wrong attempts. Please try again in 10 minutes.',
     error: 'Something went wrong. Please try again in a moment.',
@@ -150,20 +171,16 @@
       if (r.status === 'ok') {
         msg(box, 'ok', '✅ Application complete!\n' + r.name + ' (' + id + ')\nSubmitted: ' + r.applied + '\n\nPlease remember your password.');
         ['aId', 'aName', 'aPw', 'aPw2'].forEach(function (k) { $(k).value = ''; });
+        loadSeats();
         return true;
       }
-      if (r.status === 'waitlisted') {
-        msg(box, 'warn', '⏳ All seats are taken, so you have been added to the waitlist.\n' + r.name + ' (' + id + ')\nWaitlist number: ' + r.waitNo + '\nSubmitted: ' + r.applied + '\n\nIf a seat opens up, you will be moved to the confirmed list automatically. Please check your status in the "Check / Cancel" tab.\nPlease remember your password.');
-        ['aId', 'aName', 'aPw', 'aPw2'].forEach(function (k) { $(k).value = ''; });
-        return true;
-      }
+      if (r.status === 'full') { loadSeats(); return false; }
       if (r.status === 'not_open') {
         msg(box, 'warn', 'Applications are not open yet.' + (r.opens ? ' Applications open on ' + r.opens + ' (KST).' : ''));
         return true;
       }
       if (r.status === 'already') {
-        if (r.waitNo) msg(box, 'warn', 'You are already on the waitlist with this student ID (No. ' + r.waitNo + '). Use the "Check / Cancel" tab to confirm.');
-        else msg(box, 'warn', 'An application has already been submitted with this student ID (' + r.applied + '). Use the "Check / Cancel" tab to confirm.');
+        msg(box, 'warn', 'An application has already been submitted with this student ID (' + r.applied + '). Use the "Check / Cancel" tab to confirm.');
         return true;
       }
       return false;
@@ -191,13 +208,8 @@
         showResult('ok', '✅ Your application is confirmed.\n' + r.name + ' (' + id + ')\nApplied: ' + r.applied, true);
         return true;
       }
-      if (r.status === 'waitlist') {
-        checked = { id: id, pw: pw };
-        showResult('warn', '⏳ You are on the waitlist.\n' + r.name + ' (' + id + ')\nWaitlist number: ' + r.waitNo + '\nApplied: ' + r.applied + '\n\nIf a seat opens up, you will be moved to the confirmed list automatically. Please check again later.', true);
-        return true;
-      }
       if (r.status === 'cancelled') {
-        showResult('warn', '❌ Your application was cancelled (' + r.cancelled + ').\nYou can apply again in the "Apply" tab. If all seats are taken by then, you will be added to the waitlist.', false);
+        showResult('warn', '❌ Your application was cancelled (' + r.cancelled + ').\nYou can apply again in the "Apply" tab.', false);
         return true;
       }
       return false;
@@ -210,8 +222,9 @@
     const box = $('cMsg');
     run($('xBtn'), box, { action: 'cancel', id: checked.id, pw: checked.pw }, function (r) {
       if (r.status === 'ok') {
-        showResult('warn', 'Your application has been cancelled.\n' + r.name + ' (' + checked.id + ')\nCancelled: ' + r.cancelled + '\n\nYou can apply again in the "Apply" tab. If all seats are taken by then, you will be added to the waitlist.', false);
+        showResult('warn', 'Your application has been cancelled.\n' + r.name + ' (' + checked.id + ')\nCancelled: ' + r.cancelled + '\n\nYou can apply again in the "Apply" tab.', false);
         checked = null;
+        loadSeats();
         return true;
       }
       if (r.status === 'already_cancelled') { showResult('warn', 'This application is already cancelled.', false); return true; }

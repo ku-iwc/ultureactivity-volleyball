@@ -64,7 +64,6 @@
     <div class="stats">
       <div class="stat" onclick="openList('att')"><b id="sCount">-</b><span>출석 ▸ 명단</span></div>
       <div class="stat" onclick="openList('all')"><b id="sApplied">-</b><span>신청 ▸ 명단</span></div>
-      <div class="stat" onclick="openList('wait')"><b id="sWait">-</b><span>대기 ▸ 명단</span></div>
     </div>
     <div id="result"><div class="sub">학생증 QR을 비춰주세요</div></div>
     <div id="reader"></div>
@@ -86,14 +85,13 @@
   <div class="top">
     <div class="row" style="margin-top:0">
       <button class="mini" onclick="closeList()" style="font-size:15px">← 스캔으로</button>
-      <div style="flex:1;align-self:center;font-weight:700;font-size:14px;line-height:1.3;word-break:keep-all" id="listTitle">명단</div>
+      <div style="flex:1;align-self:center;font-weight:700" id="listTitle">명단</div>
       <button class="mini" onclick="loadList()" style="font-size:15px">새로고침</button>
     </div>
     <div class="tabs2">
       <button data-f="all" onclick="setFilter('all')">전체 신청</button>
       <button data-f="att" onclick="setFilter('att')">출석</button>
       <button data-f="no" onclick="setFilter('no')">미출석</button>
-      <button data-f="wait" onclick="setFilter('wait')">대기</button>
     </div>
     <input id="q" placeholder="이름·학번 검색" oninput="renderList()" style="width:100%">
   </div>
@@ -136,10 +134,9 @@
       startCamera();
       api({ action: 'list', pin: pin }).then(function (r) { // 시작할 때 출석·신청 인원 표시
         if (r.status !== 'ok') return;
-        listRows = r.rows; waitRows = r.waitlist || [];
+        listRows = r.rows;
         document.getElementById('sCount').textContent = r.count;
         document.getElementById('sApplied').textContent = r.applied;
-        document.getElementById('sWait').textContent = r.waiting;
       }).catch(function () {});
     } catch (e) {
       m.textContent = '서버 연결 실패: API_URL이 맞는지 확인하세요.';
@@ -193,10 +190,8 @@
   function handle(r) {
     if (r.count != null) document.getElementById('sCount').textContent = r.count;
     if (r.applied != null) document.getElementById('sApplied').textContent = r.applied;
-    if (r.waiting != null) document.getElementById('sWait').textContent = r.waiting;
     if (r.status === 'ok') { show('ok', '✅ 출석 완료', r.name, r.id + ' · ' + r.time); feedback(1); }
     else if (r.status === 'dup') { show('dup', '⚠️ 이미 출석함', r.name, r.id + ' · ' + r.time + ' 출석'); feedback(2); }
-    else if (r.status === 'waitlist') { show('none', '⏳ 대기자 (입장 불가)', r.name, r.id + ' · 대기 ' + r.waitNo + '번'); feedback(3); }
     else if (r.status === 'cancelled') { show('none', '⛔ 신청 취소한 학생', r.name, r.id); feedback(3); }
     else if (r.status === 'none') { show('none', '⛔ 미신청 학생', '', r.id + ' · 신청 명단에 없음'); feedback(3); }
     else if (r.status === 'invalid') { show('gray', '학번 형식 아님', '', '읽은 값: ' + r.raw); feedback(3); }
@@ -218,7 +213,7 @@
   }
 
   /* ---------- 명단 ---------- */
-  let listRows = [], waitRows = [], filter = 'all';
+  let listRows = [], filter = 'all';
 
   function openList(f) {
     document.getElementById('listView').style.display = 'block';
@@ -236,51 +231,23 @@
     try {
       const r = await api({ action: 'list', pin: PIN });
       if (r.status === 'pin') return handle(r);
-      listRows = r.rows || []; waitRows = r.waitlist || [];
+      listRows = r.rows || [];
       document.getElementById('sCount').textContent = r.count;
       document.getElementById('sApplied').textContent = r.applied;
-      document.getElementById('sWait').textContent = r.waiting;
       renderList();
     } catch (e) {
       document.getElementById('listBody').innerHTML = '<div class="item">불러오기 실패. 다시 시도해주세요.</div>';
     }
   }
-  function setTitle() {
-    const att = listRows.filter(function (x) { return x.attended; }).length;
-    document.getElementById('listTitle').textContent = '신청 ' + listRows.length + ' · 출석 ' + att + ' · 미출석 ' + (listRows.length - att) + ' · 대기 ' + waitRows.length;
-  }
-  function renderWait() {
-    const q = document.getElementById('q').value.trim().toLowerCase();
-    const rows = waitRows.filter(function (x) { return !q || x.id.indexOf(q) > -1 || x.name.toLowerCase().indexOf(q) > -1; });
-    setTitle();
-    const body = document.getElementById('listBody');
-    body.innerHTML = '';
-    if (!rows.length) { body.innerHTML = '<div class="item">대기자가 없어요.</div>'; return; }
-    rows.forEach(function (x) {
-      const item = document.createElement('div'); item.className = 'item';
-      const who = document.createElement('div'); who.className = 'who';
-      const b = document.createElement('b'); b.textContent = x.name;
-      const sm = document.createElement('small');
-      sm.textContent = x.id + (x.pwReset ? ' · 비번 초기화됨' : '');
-      who.appendChild(b); who.appendChild(sm);
-      const badge = document.createElement('span');
-      badge.className = 'badge n'; badge.textContent = '대기 ' + x.no + '번';
-      const reset = document.createElement('button');
-      reset.className = 'mini'; reset.textContent = '비번 초기화';
-      reset.onclick = function () { resetPw(x); };
-      item.appendChild(who); item.appendChild(badge); item.appendChild(reset);
-      body.appendChild(item);
-    });
-  }
   function renderList() {
-    if (filter === 'wait') { renderWait(); return; }
     const q = document.getElementById('q').value.trim().toLowerCase();
     const rows = listRows.filter(function (x) {
       if (filter === 'att' && !x.attended) return false;
       if (filter === 'no' && x.attended) return false;
       return !q || x.id.indexOf(q) > -1 || x.name.toLowerCase().indexOf(q) > -1;
     });
-    setTitle();
+    const att = listRows.filter(function (x) { return x.attended; }).length;
+    document.getElementById('listTitle').textContent = '신청 ' + listRows.length + ' · 출석 ' + att + ' · 미출석 ' + (listRows.length - att);
     const body = document.getElementById('listBody');
     body.innerHTML = '';
     if (!rows.length) { body.innerHTML = '<div class="item">해당 학생이 없어요.</div>'; return; }
