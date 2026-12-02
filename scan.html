@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="robots" content="noindex">
+<title>문화체험(여자배구) 출석 체크</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background: #111; color: #fff; }
+  .wrap { max-width: 480px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 18px; margin: 4px 0 10px; }
+  .stats { display: flex; gap: 8px; margin-bottom: 10px; }
+  .stat { flex: 1; background: #222; border-radius: 10px; padding: 8px; text-align: center; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { font-size: 12px; color: #aaa; }
+  .stat { cursor: pointer; border: 1px solid #333; }
+  .stat:active { background: #333; }
+  /* 명단 화면 */
+  #listView { position: fixed; inset: 0; background: #111; overflow-y: auto; display: none; z-index: 10; }
+  #listView .top { position: sticky; top: 0; background: #111; padding: 12px; border-bottom: 1px solid #333; }
+  .tabs2 { display: flex; gap: 6px; margin: 8px 0; }
+  .tabs2 button { flex: 1; background: #333; font-size: 14px; padding: 10px 6px; }
+  .tabs2 button.on { background: #2563eb; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 12px; border-bottom: 1px solid #222; }
+  .item .who { flex: 1; min-width: 0; }
+  .item .who b { display: block; font-size: 16px; }
+  .item .who small { color: #aaa; font-size: 13px; }
+  .badge { font-size: 13px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+  .badge.y { background: #16a34a; } .badge.n { background: #4b5563; }
+  .mini { font-size: 12px; padding: 6px 8px; background: #333; font-weight: 400; }
+  #reader { width: 100%; border-radius: 12px; overflow: hidden; background: #000; min-height: 200px; margin-top: 12px; }
+  #result { border-radius: 14px; padding: 14px; text-align: center; min-height: 110px; background: #222; }
+  #result .big { font-size: 28px; font-weight: 800; }
+  #result .name { font-size: 26px; margin-top: 6px; }
+  #result .sub { font-size: 15px; margin-top: 6px; opacity: .9; }
+  .ok { background: #16a34a !important; }
+  .dup { background: #d97706 !important; }
+  .none { background: #dc2626 !important; }
+  .gray { background: #4b5563 !important; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  input { flex: 1; min-width: 0; font-size: 18px; padding: 12px; border-radius: 10px; border: 0; }
+  button { font-size: 16px; padding: 12px 14px; border-radius: 10px; border: 0; background: #2563eb; color: #fff; font-weight: 700; }
+  button.ghost { background: #333; width: 100%; }
+  #login { margin-top: 30vh; }
+  #filereader { display: none; }
+  .hint { font-size: 13px; color: #aaa; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="login">
+    <h1>문화체험(여자배구) 출석 체크 (담당자용)</h1>
+    <div class="row">
+      <input id="pin" type="password" inputmode="numeric" placeholder="담당자 비밀번호">
+      <button onclick="login()">시작</button>
+    </div>
+    <div class="hint" id="loginMsg"></div>
+  </div>
+
+  <div id="main" style="display:none">
+    <h1>문화체험(여자배구) 출석 체크</h1>
+    <div class="stats">
+      <div class="stat" onclick="openList('att')"><b id="sCount">-</b><span>출석 ▸ 명단</span></div>
+      <div class="stat" onclick="openList('all')"><b id="sApplied">-</b><span>신청 ▸ 명단</span></div>
+      <div class="stat" onclick="openList('wait')"><b id="sWait">-</b><span>대기 ▸ 명단</span></div>
+    </div>
+    <div id="result"><div class="sub">학생증 QR을 비춰주세요</div></div>
+    <div id="reader"></div>
+
+    <div class="row">
+      <input id="manual" inputmode="numeric" maxlength="10" placeholder="학번 10자리 직접 입력">
+      <button onclick="manualCheck()">확인</button>
+    </div>
+    <div class="row">
+      <button class="ghost" onclick="document.getElementById('photo').click()">📷 카메라가 안 되면: 사진 찍어 스캔</button>
+    </div>
+    <input id="photo" type="file" accept="image/*" capture="environment" style="display:none" onchange="scanPhoto(this)">
+    <div id="filereader"></div>
+  </div>
+</div>
+
+<!-- 명단 화면 -->
+<div id="listView">
+  <div class="top">
+    <div class="row" style="margin-top:0">
+      <button class="mini" onclick="closeList()" style="font-size:15px">← 스캔으로</button>
+      <div style="flex:1;align-self:center;font-weight:700;font-size:14px;line-height:1.3;word-break:keep-all" id="listTitle">명단</div>
+      <button class="mini" onclick="loadList()" style="font-size:15px">새로고침</button>
+    </div>
+    <div class="tabs2">
+      <button data-f="all" onclick="setFilter('all')">전체 신청</button>
+      <button data-f="att" onclick="setFilter('att')">출석</button>
+      <button data-f="no" onclick="setFilter('no')">미출석</button>
+      <button data-f="wait" onclick="setFilter('wait')">대기</button>
+    </div>
+    <input id="q" placeholder="이름·학번 검색" oninput="renderList()" style="width:100%">
+  </div>
+  <div id="listBody"></div>
+</div>
+
+<script>
+  /* ▼▼▼ Apps Script 웹 앱 URL을 따옴표 안에 붙여넣으세요 ▼▼▼ */
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwpjiPh6cqPSptWhmdnWapTxW4F-sha6uuLGJ9Y2sSwKMyXZwiOIsIsRUOE9O3ohM-Z/exec';
+  /* ▲▲▲ */
+
+  let PIN = '';
+  let busy = false;
+  let lastCode = '', lastTime = 0;
+
+  async function api(data) {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(data),
+    });
+    return res.json();
+  }
+
+  try { PIN = sessionStorage.getItem('pin') || ''; } catch (e) {}
+  if (PIN) verify(PIN);
+
+  function login() { verify(document.getElementById('pin').value.trim()); }
+
+  async function verify(pin) {
+    const m = document.getElementById('loginMsg');
+    m.textContent = '확인 중…';
+    try {
+      const r = await api({ action: 'pin', pin: pin });
+      if (r.status !== 'ok') { m.textContent = '비밀번호가 틀렸어요.'; return; }
+      PIN = pin;
+      try { sessionStorage.setItem('pin', pin); } catch (e) {}
+      document.getElementById('login').style.display = 'none';
+      document.getElementById('main').style.display = 'block';
+      startCamera();
+      api({ action: 'list', pin: pin }).then(function (r) { // 시작할 때 출석·신청 인원 표시
+        if (r.status !== 'ok') return;
+        listRows = r.rows; waitRows = r.waitlist || [];
+        document.getElementById('sCount').textContent = r.count;
+        document.getElementById('sApplied').textContent = r.applied;
+        document.getElementById('sWait').textContent = r.waiting;
+      }).catch(function () {});
+    } catch (e) {
+      m.textContent = '서버 연결 실패: API_URL이 맞는지 확인하세요.';
+    }
+  }
+
+  function startCamera() {
+    const scanner = new Html5Qrcode('reader');
+    scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 230, height: 230 }, aspectRatio: 1.333 }, onScan)
+      .catch(function () {
+        show('gray', '카메라 사용 불가', '', '설정 > Safari > 카메라 > 허용 확인 후 새로고침하거나, 아래 "사진 찍어 스캔"을 사용하세요.');
+      });
+  }
+
+  function onScan(text) {
+    const now = Date.now();
+    if (busy) return;
+    if (text === lastCode && now - lastTime < 4000) return; // 같은 QR 연속 인식 방지
+    lastCode = text; lastTime = now;
+    send(text, 'QR');
+  }
+
+  function manualCheck() {
+    const el = document.getElementById('manual');
+    if (!el.value.trim()) return;
+    send(el.value.trim(), '수기');
+    el.value = '';
+  }
+
+  function scanPhoto(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    new Html5Qrcode('filereader').scanFile(file, false)
+      .then(function (text) { send(text, '사진'); })
+      .catch(function () { show('gray', 'QR을 못 읽었어요', '', 'QR이 크고 선명하게 나오도록 다시 찍어주세요.'); })
+      .finally(function () { input.value = ''; });
+  }
+
+  async function send(code, method) {
+    busy = true;
+    show('', '확인 중…', '', '');
+    try {
+      handle(await api({ action: 'scan', code: code, pin: PIN, method: method }));
+    } catch (e) {
+      show('gray', '연결 오류', '', '인터넷 연결을 확인하고 다시 시도해주세요.');
+    } finally {
+      busy = false;
+    }
+  }
+
+  function handle(r) {
+    if (r.count != null) document.getElementById('sCount').textContent = r.count;
+    if (r.applied != null) document.getElementById('sApplied').textContent = r.applied;
+    if (r.waiting != null) document.getElementById('sWait').textContent = r.waiting;
+    if (r.status === 'ok') { show('ok', '✅ 출석 완료', r.name, r.id + ' · ' + r.time); feedback(1); }
+    else if (r.status === 'dup') { show('dup', '⚠️ 이미 출석함', r.name, r.id + ' · ' + r.time + ' 출석'); feedback(2); }
+    else if (r.status === 'waitlist') { show('none', '⏳ 대기자 (입장 불가)', r.name, r.id + ' · 대기 ' + r.waitNo + '번'); feedback(3); }
+    else if (r.status === 'cancelled') { show('none', '⛔ 신청 취소한 학생', r.name, r.id); feedback(3); }
+    else if (r.status === 'none') { show('none', '⛔ 미신청 학생', '', r.id + ' · 신청 명단에 없음'); feedback(3); }
+    else if (r.status === 'invalid') { show('gray', '학번 형식 아님', '', '읽은 값: ' + r.raw); feedback(3); }
+    else if (r.status === 'pin') { try { sessionStorage.removeItem('pin'); } catch (e) {} location.reload(); }
+    else { show('gray', '오류', '', r.msg || '다시 시도해주세요.'); }
+  }
+
+  function show(cls, big, name, sub) {
+    const box = document.getElementById('result');
+    box.className = cls;
+    box.innerHTML = '';
+    [['big', big], ['name', name], ['sub', sub]].forEach(function (p) {
+      if (!p[1]) return;
+      const d = document.createElement('div');
+      d.className = p[0];
+      d.textContent = p[1];
+      box.appendChild(d);
+    });
+  }
+
+  /* ---------- 명단 ---------- */
+  let listRows = [], waitRows = [], filter = 'all';
+
+  function openList(f) {
+    document.getElementById('listView').style.display = 'block';
+    setFilter(f);
+    loadList();
+  }
+  function closeList() { document.getElementById('listView').style.display = 'none'; }
+  function setFilter(f) {
+    filter = f;
+    document.querySelectorAll('.tabs2 button').forEach(function (b) { b.classList.toggle('on', b.dataset.f === f); });
+    renderList();
+  }
+  async function loadList() {
+    document.getElementById('listBody').innerHTML = '<div class="item">불러오는 중…</div>';
+    try {
+      const r = await api({ action: 'list', pin: PIN });
+      if (r.status === 'pin') return handle(r);
+      listRows = r.rows || []; waitRows = r.waitlist || [];
+      document.getElementById('sCount').textContent = r.count;
+      document.getElementById('sApplied').textContent = r.applied;
+      document.getElementById('sWait').textContent = r.waiting;
+      renderList();
+    } catch (e) {
+      document.getElementById('listBody').innerHTML = '<div class="item">불러오기 실패. 다시 시도해주세요.</div>';
+    }
+  }
+  function setTitle() {
+    const att = listRows.filter(function (x) { return x.attended; }).length;
+    document.getElementById('listTitle').textContent = '신청 ' + listRows.length + ' · 출석 ' + att + ' · 미출석 ' + (listRows.length - att) + ' · 대기 ' + waitRows.length;
+  }
+  function renderWait() {
+    const q = document.getElementById('q').value.trim().toLowerCase();
+    const rows = waitRows.filter(function (x) { return !q || x.id.indexOf(q) > -1 || x.name.toLowerCase().indexOf(q) > -1; });
+    setTitle();
+    const body = document.getElementById('listBody');
+    body.innerHTML = '';
+    if (!rows.length) { body.innerHTML = '<div class="item">대기자가 없어요.</div>'; return; }
+    rows.forEach(function (x) {
+      const item = document.createElement('div'); item.className = 'item';
+      const who = document.createElement('div'); who.className = 'who';
+      const b = document.createElement('b'); b.textContent = x.name;
+      const sm = document.createElement('small');
+      sm.textContent = x.id + (x.pwReset ? ' · 비번 초기화됨' : '');
+      who.appendChild(b); who.appendChild(sm);
+      const badge = document.createElement('span');
+      badge.className = 'badge n'; badge.textContent = '대기 ' + x.no + '번';
+      const reset = document.createElement('button');
+      reset.className = 'mini'; reset.textContent = '비번 초기화';
+      reset.onclick = function () { resetPw(x); };
+      item.appendChild(who); item.appendChild(badge); item.appendChild(reset);
+      body.appendChild(item);
+    });
+  }
+  function renderList() {
+    if (filter === 'wait') { renderWait(); return; }
+    const q = document.getElementById('q').value.trim().toLowerCase();
+    const rows = listRows.filter(function (x) {
+      if (filter === 'att' && !x.attended) return false;
+      if (filter === 'no' && x.attended) return false;
+      return !q || x.id.indexOf(q) > -1 || x.name.toLowerCase().indexOf(q) > -1;
+    });
+    setTitle();
+    const body = document.getElementById('listBody');
+    body.innerHTML = '';
+    if (!rows.length) { body.innerHTML = '<div class="item">해당 학생이 없어요.</div>'; return; }
+    rows.forEach(function (x) {
+      const item = document.createElement('div'); item.className = 'item';
+      const who = document.createElement('div'); who.className = 'who';
+      const b = document.createElement('b'); b.textContent = x.name;
+      const sm = document.createElement('small');
+      sm.textContent = x.id + (x.attended ? ' · ' + x.time + ' (' + x.method + ')' : '') + (x.pwReset ? ' · 비번 초기화됨' : '');
+      who.appendChild(b); who.appendChild(sm);
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + (x.attended ? 'y' : 'n');
+      badge.textContent = x.attended ? '출석' : '미출석';
+      const reset = document.createElement('button');
+      reset.className = 'mini'; reset.textContent = '비번 초기화';
+      reset.onclick = function () { resetPw(x); };
+      item.appendChild(who); item.appendChild(badge); item.appendChild(reset);
+      body.appendChild(item);
+    });
+  }
+  async function resetPw(x) {
+    if (!confirm(x.name + ' (' + x.id + ') 학생의 비밀번호를 초기화할까요?\n학생은 Apply 탭에서 새 비밀번호로 다시 신청하면 됩니다. (신청 상태는 유지돼요)')) return;
+    try {
+      const r = await api({ action: 'reset', pin: PIN, id: x.id });
+      if (r.status === 'ok') { alert('초기화 완료: ' + r.name); loadList(); }
+      else alert('초기화 실패: ' + r.status);
+    } catch (e) { alert('연결 오류. 다시 시도해주세요.'); }
+  }
+
+  // 결과별 진동/소리: 1=성공, 2=중복, 3=실패
+  let audioCtx = null;
+  function feedback(kind) {
+    try { navigator.vibrate && navigator.vibrate(kind === 1 ? 80 : kind === 2 ? [80, 80, 80] : 400); } catch (e) {}
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = kind === 1 ? 1200 : kind === 2 ? 700 : 300;
+      g.gain.value = 0.15;
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + (kind === 3 ? 0.4 : 0.12));
+    } catch (e) {}
+  }
+
+  document.getElementById('manual').addEventListener('keydown', function (e) { if (e.key === 'Enter') manualCheck(); });
+  document.getElementById('pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
+</script>
+</body>
+</html>
